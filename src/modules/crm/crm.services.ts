@@ -43,7 +43,12 @@ export const printerService = tenantService<IPrinter>(Printer, "Printer", [
   "ipAddress",
 ]);
 
-/** Bookings auto-generate receipt/booking numbers when omitted. */
+/**
+ * Bookings auto-generate receipt/booking numbers, stamp the operator, and keep
+ * the denormalised counters in sync: each booking adds its `qty` to the event's
+ * `registered` (tickets issued) and the seva's `bookingsCount`. Edits and
+ * deletes reverse the previous contribution, and cancelled bookings don't count.
+ */
 class BookingService extends BaseService<IBooking> {
   constructor() {
     super(new BaseRepository<IBooking>(Booking), {
@@ -52,6 +57,7 @@ class BookingService extends BaseService<IBooking> {
       searchFields: ["receiptNo", "bookingNo", "sevaName", "devoteeName", "eventName"],
     });
   }
+
   protected async beforeCreate(data: Partial<IBooking>, ctx: ServiceContext) {
     const year = new Date().getFullYear();
     const seq = (await this.repo.count({ tenantId: ctx.tenantId } as object)) + 1;
@@ -61,6 +67,44 @@ class BookingService extends BaseService<IBooking> {
     // never trusted from the client.
     data.soldBy = ctx.actorName ?? data.soldBy ?? "Unknown";
     return data;
+  }
+
+  protected async afterCreate(doc: Doc<IBooking>) {
+    await this.applyBookingCounters(doc, +1);
+  }
+
+  async update(id: string, data: Partial<IBooking>, ctx: ServiceContext = {}) {
+    const before = await this.getById(id, ctx);
+    const updated = await super.update(id, data, ctx);
+    // Reverse the old contribution, apply the new (handles qty/event/seva/status changes).
+    await this.applyBookingCounters(before, -1);
+    await this.applyBookingCounters(updated, +1);
+    return updated;
+  }
+
+  async remove(id: string, ctx: ServiceContext = {}) {
+    const removed = await super.remove(id, ctx);
+    await this.applyBookingCounters(removed, -1);
+    return removed;
+  }
+
+  /** Adds (or subtracts) a booking's qty from its event + seva counters. */
+  private async applyBookingCounters(b: Doc<IBooking>, sign: 1 | -1) {
+    if (b.status === "cancelled") return; // cancelled bookings aren't "issued"
+    const qty = (b.qty ?? 1) * sign;
+    if (!qty) return;
+    if (b.eventName) {
+      await CrmEvent.updateOne(
+        { tenantId: b.tenantId, title: b.eventName },
+        { $inc: { registered: qty } }
+      );
+    }
+    if (b.sevaName) {
+      await Seva.updateOne(
+        { tenantId: b.tenantId, name: b.sevaName },
+        { $inc: { bookingsCount: qty } }
+      );
+    }
   }
 }
 export const bookingService = new BookingService();
@@ -88,21 +132,35 @@ class DonationService extends BaseService<IDonation> {
 
   protected async afterCreate(doc: Doc<IDonation>) {
     await this.applyToDevoteeTotal(doc, +1);
+    await this.applyToPurpose(doc, +1);
   }
 
   async update(id: string, data: Partial<IDonation>, ctx: ServiceContext = {}) {
     const before = await this.getById(id, ctx);
     const updated = await super.update(id, data, ctx);
-    // Move the contribution off the old donor and onto the new one.
+    // Move the contribution off the old donor/purpose and onto the new one.
     await this.applyToDevoteeTotal(before, -1);
     await this.applyToDevoteeTotal(updated, +1);
+    await this.applyToPurpose(before, -1);
+    await this.applyToPurpose(updated, +1);
     return updated;
   }
 
   async remove(id: string, ctx: ServiceContext = {}) {
     const removed = await super.remove(id, ctx);
     await this.applyToDevoteeTotal(removed, -1);
+    await this.applyToPurpose(removed, -1);
     return removed;
+  }
+
+  /** Keep a donation purpose's count + total raised in sync. */
+  private async applyToPurpose(donation: Doc<IDonation>, sign: 1 | -1) {
+    const purpose = donation.purpose?.trim();
+    if (!purpose) return;
+    await DonationPurpose.updateOne(
+      { tenantId: donation.tenantId, name: purpose },
+      { $inc: { donationsCount: sign, totalRaised: (donation.amount ?? 0) * sign } }
+    );
   }
 
   /** Add (or subtract) a donation's amount from the matching devotee's total. */
