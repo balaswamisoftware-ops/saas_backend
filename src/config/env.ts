@@ -40,4 +40,18 @@ export const env = {
     email: process.env.SUPERADMIN_EMAIL ?? "admin@sevacrm.app",
     password: process.env.SUPERADMIN_PASSWORD ?? "Admin@12345",
   },
+
+  // AWS S3 — used for organisation logo uploads (presigned PUT URLs).
+  s3: {
+    region: process.env.AWS_REGION ?? "",
+    bucket: process.env.AWS_S3_BUCKET ?? process.env.S3_BUCKET ?? "",
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID ?? "",
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? "",
+    /** Optional CDN/public base URL; falls back to the bucket's S3 URL. */
+    publicBaseUrl: process.env.S3_PUBLIC_BASE_URL ?? "",
+    /** True only when the bucket + credentials are configured. */
+    get enabled() {
+      return Boolean(this.region && this.bucket && this.accessKeyId && this.secretAccessKey);
+    },
+  },
 } as const;
