@@ -127,6 +127,8 @@ class DonationService extends BaseService<IDonation> {
       const seq = (await this.repo.count({ tenantId: ctx.tenantId } as object)) + 1001;
       data.receiptNo = `RC-${seq}`;
     }
+    // Stamp the operator who recorded it (for user-wise reports).
+    data.recordedBy = ctx.actorName ?? data.recordedBy ?? "Unknown";
     return data;
   }
 

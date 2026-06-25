@@ -92,4 +92,68 @@ export const dashboardService = {
     const ytd = monthly.reduce((s, m) => s + m.amount, 0);
     return { monthly, bySeva, ytd };
   },
+
+  /**
+   * User-wise collections: bookings (by `soldBy`) + donations (by `recordedBy`)
+   * for each counter operator, within an optional date range.
+   */
+  async tenantReportsByUser(tenantId: string, range?: { from?: string; to?: string }) {
+    const bookingMatch: Record<string, unknown> = { tenantId };
+    const donationMatch: Record<string, unknown> = { tenantId };
+    if (range?.from || range?.to) {
+      const r: Record<string, Date> = {};
+      if (range.from) r.$gte = new Date(range.from);
+      if (range.to) r.$lte = new Date(range.to);
+      bookingMatch.soldAt = r;
+      donationMatch.date = r;
+    }
+
+    const [bookingAgg, donationAgg] = await Promise.all([
+      Booking.aggregate([
+        { $match: bookingMatch },
+        { $group: { _id: { $ifNull: ["$soldBy", "Unknown"] }, count: { $sum: 1 }, amount: { $sum: "$amount" } } },
+      ]),
+      Donation.aggregate([
+        { $match: donationMatch },
+        { $group: { _id: { $ifNull: ["$recordedBy", "Unknown"] }, count: { $sum: 1 }, amount: { $sum: "$amount" } } },
+      ]),
+    ]);
+
+    const map = new Map<
+      string,
+      { soldBy: string; bookings: number; bookingAmount: number; donations: number; donationAmount: number }
+    >();
+    const ensure = (name: string) => {
+      if (!map.has(name))
+        map.set(name, { soldBy: name, bookings: 0, bookingAmount: 0, donations: 0, donationAmount: 0 });
+      return map.get(name)!;
+    };
+    for (const b of bookingAgg as { _id: string; count: number; amount: number }[]) {
+      const row = ensure(b._id);
+      row.bookings = b.count;
+      row.bookingAmount = b.amount;
+    }
+    for (const d of donationAgg as { _id: string; count: number; amount: number }[]) {
+      const row = ensure(d._id);
+      row.donations = d.count;
+      row.donationAmount = d.amount;
+    }
+
+    const rows = Array.from(map.values())
+      .map((r) => ({ ...r, total: r.bookingAmount + r.donationAmount }))
+      .sort((a, b) => b.total - a.total);
+
+    const totals = rows.reduce(
+      (t, r) => ({
+        bookings: t.bookings + r.bookings,
+        bookingAmount: t.bookingAmount + r.bookingAmount,
+        donations: t.donations + r.donations,
+        donationAmount: t.donationAmount + r.donationAmount,
+        total: t.total + r.total,
+      }),
+      { bookings: 0, bookingAmount: 0, donations: 0, donationAmount: 0, total: 0 }
+    );
+
+    return { rows, totals };
+  },
 };

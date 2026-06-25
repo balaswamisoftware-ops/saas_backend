@@ -25,5 +25,14 @@ export function dashboardRouter(scope: "platform" | "tenant"): Router {
       return ApiResponse.ok(res, await dashboardService.tenantReports(req.tenantId));
     })
   );
+
+  router.get(
+    "/reports/by-user",
+    asyncHandler(async (req: AuthRequest, res: Response) => {
+      if (scope !== "tenant" || !req.tenantId) throw ApiError.badRequest("Tenant context required");
+      const { from, to } = req.query as { from?: string; to?: string };
+      return ApiResponse.ok(res, await dashboardService.tenantReportsByUser(req.tenantId, { from, to }));
+    })
+  );
   return router;
 }

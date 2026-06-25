@@ -25,6 +25,8 @@ export interface IDonation {
   nakshatra?: string;
   issue80g?: boolean;
   notes?: string;
+  /** Counter operator who recorded the donation (stamped server-side). */
+  recordedBy?: string;
   status: "pending" | "confirmed" | "rejected";
   createdAt: Date;
   updatedAt: Date;
@@ -53,6 +55,7 @@ const donationSchema = new Schema<IDonation>(
     nakshatra: String,
     issue80g: { type: Boolean, default: false },
     notes: String,
+    recordedBy: String,
     status: { type: String, enum: ["pending", "confirmed", "rejected"], default: "confirmed" },
   },
   baseSchemaOptions
