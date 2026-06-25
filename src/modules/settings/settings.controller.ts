@@ -5,13 +5,25 @@ import { ApiError } from "../../utils/ApiError";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { AuthRequest } from "../../types/auth";
 import { recordAudit, auditActorFromReq } from "../../core/audit.recorder";
-import { SETTINGS_KEYS, UpdateSettingsInput } from "./settings.validation";
+import { env } from "../../config/env";
+import { presignLogoUpload } from "../../lib/s3";
+import { SETTINGS_KEYS, UpdateSettingsInput, LogoUploadInput } from "./settings.validation";
 
 /** Flattens a tenant into the settings shape the form consumes. */
-function toSettingsView(tenant: { name: string; slug: string; settings?: ITenantSettings }) {
+function toSettingsView(tenant: {
+  name: string;
+  slug: string;
+  logoUrl?: string;
+  settings?: ITenantSettings;
+}) {
   const settings = (tenant.settings as ITenantSettings | undefined) ?? {};
   // Plain object (Mongoose subdocs spread cleanly via toObject upstream).
-  return { name: tenant.name, slug: tenant.slug, ...JSON.parse(JSON.stringify(settings)) };
+  return {
+    name: tenant.name,
+    slug: tenant.slug,
+    logoUrl: tenant.logoUrl,
+    ...JSON.parse(JSON.stringify(settings)),
+  };
 }
 
 export const settingsController = {
@@ -29,6 +41,7 @@ export const settingsController = {
 
     const body = req.body as UpdateSettingsInput;
     if (body.name !== undefined) tenant.name = body.name;
+    if (body.logoUrl !== undefined) tenant.logoUrl = body.logoUrl || undefined;
 
     // Merge only the provided settings keys into the sub-document.
     const nextSettings = { ...(tenant.settings ?? {}) } as Record<string, unknown>;
@@ -50,5 +63,19 @@ export const settingsController = {
     });
 
     return ApiResponse.ok(res, toSettingsView(tenant), "Settings saved");
+  }),
+
+  /** Presigned S3 URL for uploading the organisation logo. */
+  logoUploadUrl: asyncHandler(async (req: AuthRequest, res: Response) => {
+    if (!env.s3.enabled) throw ApiError.internal("File storage is not configured");
+    const tenant = await Tenant.findById(req.tenantId);
+    if (!tenant) throw ApiError.notFound("Workspace not found");
+
+    const { contentType } = req.body as LogoUploadInput;
+    const { uploadUrl, fileUrl } = await presignLogoUpload({
+      tenantId: tenant._id.toString(),
+      contentType,
+    });
+    return ApiResponse.ok(res, { uploadUrl, fileUrl });
   }),
 };

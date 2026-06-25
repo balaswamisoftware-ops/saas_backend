@@ -12,9 +12,18 @@
     "db:reset": "ts-node src/seed/reset.ts",
     "lint": "eslint \"src/**/*.ts\""
   },
-  "keywords": ["erp", "saas", "multi-tenant", "express", "mongodb", "typescript"],
+  "keywords": [
+    "erp",
+    "saas",
+    "multi-tenant",
+    "express",
+    "mongodb",
+    "typescript"
+  ],
   "license": "MIT",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1075.0",
+    "@aws-sdk/s3-request-presigner": "^3.1075.0",
     "bcryptjs": "^2.4.3",
     "compression": "^1.7.4",
     "cookie-parser": "^1.4.6",

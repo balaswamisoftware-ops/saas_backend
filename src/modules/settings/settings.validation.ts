@@ -1,8 +1,25 @@
 import { z } from "zod";
 
+/** Accepted image types for the organisation logo. */
+export const LOGO_CONTENT_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/svg+xml",
+] as const;
+
+/** Request body for a presigned logo upload URL. */
+export const logoUploadSchema = z.object({
+  fileName: z.string().trim().min(1).optional(),
+  contentType: z.enum(LOGO_CONTENT_TYPES),
+});
+
+export type LogoUploadInput = z.infer<typeof logoUploadSchema>;
+
 /** Update payload for a tenant's own organisation settings. */
 export const updateSettingsSchema = z.object({
   name: z.string().trim().min(2).optional(),
+  logoUrl: z.string().url().optional().or(z.literal("")),
   legalName: z.string().trim().optional(),
   supportEmail: z.string().email().optional().or(z.literal("")),
   website: z.string().trim().optional(),
